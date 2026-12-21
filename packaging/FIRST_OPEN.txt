@@ -1,0 +1,25 @@
+MORPH STUDIO — first open
+=========================
+
+1. Drag "Morph Studio" onto the "Applications" folder.
+2. Open Applications, RIGHT-click (or Control-click) "Morph Studio" → Open → Open.
+   (The app is not yet signed with an Apple Developer ID, so macOS asks once.
+   If there is no "Open" button: System Settings → Privacy & Security →
+   scroll down → "Open Anyway".)
+3. The first video downloads the AI model once (~2.6 GB). Later runs start instantly.
+
+Needs: Apple Silicon Mac (M1 or newer), macOS 13+, 16 GB memory recommended.
+
+
+MORPH STUDIO — ilk açılış
+=========================
+
+1. "Morph Studio" simgesini "Applications" (Uygulamalar) klasörüne sürükleyin.
+2. Uygulamalar'da "Morph Studio"ya SAĞ tıklayın (veya Control+tık) → Aç → Aç.
+   (Uygulama henüz Apple geliştirici kimliğiyle imzalı olmadığı için macOS bir
+   kez sorar. "Aç" düğmesi yoksa: Sistem Ayarları → Gizlilik ve Güvenlik →
+   aşağı kaydırın → "Yine de Aç".)
+3. İlk video, yapay zekâ modelini bir kez indirir (~2,6 GB). Sonraki
+   çalıştırmalar hemen başlar.
+
+Gereksinim: Apple Silicon Mac (M1 veya yenisi), macOS 13+, 16 GB bellek önerilir.

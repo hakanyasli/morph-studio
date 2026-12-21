@@ -36,9 +36,18 @@ try:
 except Exception:
     HAVE_PIL = False
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+FROZEN = getattr(sys, "frozen", False)          # True inside the .app bundle
+HERE = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import model_fetch                               # noqa: E402
+
 ENGINE = os.path.join(HERE, "latent_morph.py")
-DEFAULT_MODEL = "stable-diffusion-v1-5/stable-diffusion-v1-5"
+DEFAULT_MODEL = model_fetch.DEFAULT_KEY          # "turbo"
+MODE_KEYS = ("turbo", "classic")
+MODE_STEPS = {"turbo": 2, "classic": 20}
+SEC_PER_STEP = {"turbo": 0.45, "classic": 0.75}   # calibrated on M2 Pro, see README
+BLEND_COST = 2.4
+REFINE = 0.34                                    # must match latent_morph default
 DEFAULT_OUT_DIR = os.path.expanduser("~/Movies")
 FRAME_RE = re.compile(r"frame\s+(\d+)/(\d+)")
 DL_RE = re.compile(r"\[dl\]\s+(\d+)/(\d+)\s+MB")
@@ -55,9 +64,10 @@ LOG_NOISE = ("[transformers]", "unauthenticated requests", "FutureWarning",
              "deprecate(", "warnings.warn", "torchvision", "site-packages",
              "Loading pipeline components", "Loading weights", "it/s]", "s/it]")
 
-DEFAULTS = {"strength": 0.70, "guidance": 7.5, "frames": 24, "steps": 20,
+DEFAULTS = {"strength": 0.60, "guidance": 7.5, "frames": 24, "steps": 2,
             "interp": 4, "fps": 12, "seed": 42, "size": "512",
-            "pingpong": False, "ramp": True, "volume": 70, "fade": True}
+            "pingpong": False, "ramp": True, "volume": 70, "fade": True,
+            "blend": 0.80}
 
 PALETTE = {
     "light": {"bg": "#f2f2f6", "card": "#ffffff", "fg": "#16161a",
@@ -138,7 +148,14 @@ S = {
  "nomusic": "no music",
  "st_loading": "Loading the AI…", "st_nodl": "It is already on this Mac — no download needed.",
  "st_prep": "Preparing the one-time download…",
- "st_prep_sub": "About 4 GB. A megabyte counter will appear here.",
+ "st_prep_sub": "About 2–3 GB. A megabyte counter will appear here.",
+ "engine": "AI engine",
+ "mode": "Mode",
+ "mode_turbo": "Fast — SD-Turbo (recommended)",
+ "mode_classic": "Classic — Stable Diffusion 1.5",
+ "blend": "Blend with originals",
+ "st_refine": "Adding frames where the motion jumps…",
+ "st_refine_sub": "Painting extra in-betweens so no step is abrupt.",
  "st_dl": "Downloading the AI — one time only…",
  "st_dl_sub": "{got} MB of about {tot} MB. Later runs skip this entirely.",
  "st_look": "Looking at your two paintings…",
@@ -179,7 +196,7 @@ S = {
  "err_busy_t": "Please wait", "err_busy_b": "Finish or stop the current video first.",
  "notfound_t": "Not found", "notfound_b": "The video file isn't there yet.",
  "setdefault": "Set to default ({v})", "ok": "OK",
- "credits": "Crafted with Claude Fable 5 by Anthropic\nPowered by Stable Diffusion v1.5 · PyTorch · MPS",
+ "credits": "Crafted with Claude by Anthropic\nPowered by SD-Turbo / Stable Diffusion 1.5 · PyTorch · MPS\nAttention blending inspired by FreeMorph (ICCV 2025)",
  "close": "Close",
  "images_ft": "Images", "audio_ft": "Audio", "allfiles": "All files",
  "pick_img": "Choose a painting", "pick_audio": "Choose a sound file",
@@ -220,7 +237,14 @@ S = {
  "nomusic": "müzik yok",
  "st_loading": "Yapay zekâ yükleniyor…", "st_nodl": "Bu Mac'te zaten var — indirme gerekmiyor.",
  "st_prep": "Tek seferlik indirme hazırlanıyor…",
- "st_prep_sub": "Yaklaşık 4 GB. Burada bir megabayt sayacı görünecek.",
+ "st_prep_sub": "Yaklaşık 2–3 GB. Burada bir megabayt sayacı görünecek.",
+ "engine": "Yapay zekâ motoru",
+ "mode": "Mod",
+ "mode_turbo": "Hızlı — SD-Turbo (önerilen)",
+ "mode_classic": "Klasik — Stable Diffusion 1.5",
+ "blend": "Orijinallerle harmanla",
+ "st_refine": "Hareketin sıçradığı yerlere kare ekleniyor…",
+ "st_refine_sub": "Hiçbir geçiş sert olmasın diye ek ara kareler çiziliyor.",
  "st_dl": "Yapay zekâ indiriliyor — yalnızca bir kez…",
  "st_dl_sub": "{tot} MB'ın {got} MB'ı indirildi. Sonraki çalıştırmalar bu adımı atlar.",
  "st_look": "İki resminiz inceleniyor…",
@@ -261,7 +285,7 @@ S = {
  "err_busy_t": "Lütfen bekleyin", "err_busy_b": "Önce mevcut videoyu bitirin veya durdurun.",
  "notfound_t": "Bulunamadı", "notfound_b": "Video dosyası henüz orada değil.",
  "setdefault": "Varsayılana ayarla ({v})", "ok": "Tamam",
- "credits": "Anthropic'in Claude Fable 5 modeliyle hazırlandı\nStable Diffusion v1.5 · PyTorch · MPS ile çalışır",
+ "credits": "Anthropic'in Claude modeliyle hazırlandı\nSD-Turbo / Stable Diffusion 1.5 · PyTorch · MPS ile çalışır\nDikkat harmanlaması FreeMorph'tan (ICCV 2025) esinlenmiştir",
  "close": "Kapat",
  "images_ft": "Görseller", "audio_ft": "Ses", "allfiles": "Tüm dosyalar",
  "pick_img": "Bir resim seçin", "pick_audio": "Bir ses dosyası seçin",
@@ -271,6 +295,19 @@ S = {
 
 HELP = {
 "en": {
+ "mode": ("Mode — which AI paints the frames",
+   "Fast (SD-Turbo): paints a frame in 1–4 steps — several times quicker. "
+   "Use 2 steps. Guidance is ignored in this mode.\n\n"
+   "Classic (Stable Diffusion 1.5): the original engine — slower, a softer, "
+   "more painterly look. Use 15–25 steps.\n\n"
+   "Each mode downloads its own model once (~2–3 GB)."),
+ "blend": ("Blend with originals — keeps the in-between frames honest",
+   "While an in-between frame is painted, the AI also 'looks at' both of your "
+   "paintings and borrows their real brush strokes and shapes, weighted by "
+   "how far along the morph is (idea from FreeMorph, ICCV 2025).\n\n"
+   "0 = off (more invention, more drift). 0.5–0.7 = coherent, recommended. "
+   "1.0 = strongest pull towards the originals.\n\n"
+   "Costs about 2–3× more time per frame."),
  "strength": ("Strength — how wild the transition gets",
    "Low (0.2–0.4): stays close to your paintings; gentle cross-fade.\n"
    "Medium (0.5–0.65): balanced — recognisable, with invented shapes.\n"
@@ -286,7 +323,8 @@ HELP = {
    "doubles the wait.\n\n8–16 to test, 24–60 for a finished piece.\n\n"
    "Frames need not control video length — raise Smoothing instead."),
  "steps": ("Steps per frame — how much polish each frame gets",
-   "15–20: fast and usually fine. 30: good quality. 50+: mostly slower.\n\n"
+   "Fast mode: 1–4 only (2 recommended).\n"
+   "Classic mode: 15–20 fast and usually fine. 30: good quality. 50+: mostly slower.\n\n"
    "Steps multiply with Frames: 16×100 costs the same as 80×20. Spend the "
    "time on Frames for a smoother video."),
  "interp": ("Smoothing — extra in-between frames, made instantly",
@@ -323,6 +361,19 @@ HELP = {
    "back over the last 5. On short videos the fades shrink automatically."),
 },
 "tr": {
+ "mode": ("Mod — kareleri hangi yapay zekânın çizeceği",
+   "Hızlı (SD-Turbo): bir kareyi 1–4 adımda çizer — birkaç kat daha hızlı. "
+   "2 adım kullanın. Bu modda Yönlendirme dikkate alınmaz.\n\n"
+   "Klasik (Stable Diffusion 1.5): eski motor — daha yavaş, daha yumuşak ve "
+   "resimsi bir görünüm. 15–25 adım kullanın.\n\n"
+   "Her mod kendi modelini bir kez indirir (~2–3 GB)."),
+ "blend": ("Orijinallerle harmanla — ara kareleri resimlerinize sadık tutar",
+   "Bir ara kare çizilirken yapay zekâ iki resminize de 'bakar' ve onların "
+   "gerçek fırça izlerini ve biçimlerini, geçişin ne kadar ilerlediğine göre "
+   "ödünç alır (fikir FreeMorph'tan, ICCV 2025).\n\n"
+   "0 = kapalı (daha çok uydurma, daha çok sapma). 0,5–0,7 = tutarlı, "
+   "önerilen. 1,0 = orijinallere en güçlü çekim.\n\n"
+   "Kare başına süreyi yaklaşık 2–3 kat artırır."),
  "strength": ("Yoğunluk — geçişin ne kadar serbest olacağı",
    "Düşük (0,2–0,4): resimlerinize yakın kalır; yumuşak bir geçiş.\n"
    "Orta (0,5–0,65): dengeli — tanınabilir, arada yeni biçimler.\n"
@@ -339,7 +390,8 @@ HELP = {
    "bitmiş bir çalışma için 24–60.\n\nVideo süresini uzatmak için kare "
    "yerine Yumuşatma değerini artırın."),
  "steps": ("Kare başına adım — her karenin ne kadar işleneceği",
-   "15–20: hızlı ve genelde yeterli. 30: iyi kalite. 50+: çoğunlukla "
+   "Hızlı mod: yalnızca 1–4 (2 önerilir).\n"
+   "Klasik mod: 15–20 hızlı ve genelde yeterli. 30: iyi kalite. 50+: çoğunlukla "
    "sadece daha yavaş.\n\nAdımlar kare sayısıyla çarpılır: 16×100 ile "
    "80×20 aynı süreyi alır. Süreyi kareye ayırmak daha akıcı video verir."),
  "interp": ("Yumuşatma — anında oluşturulan ara kareler",
@@ -478,9 +530,11 @@ class MorphWizard(tk.Tk):
         self.fade = tk.BooleanVar(value=DEFAULTS["fade"])
         self.out_dir = tk.StringVar(value=DEFAULT_OUT_DIR)
         self.model = tk.StringVar(value=DEFAULT_MODEL)
+        self.blend = tk.DoubleVar(value=DEFAULTS["blend"])
         self.show_log = tk.BooleanVar(value=False)
 
-        self.VARMAP = {"strength": self.strength, "guidance": self.guidance,
+        self.VARMAP = {"blend": self.blend,
+                       "strength": self.strength, "guidance": self.guidance,
                        "frames": self.frames, "steps": self.steps,
                        "interp": self.interp, "fps": self.fps,
                        "seed": self.seed, "size": self.size,
@@ -488,7 +542,7 @@ class MorphWizard(tk.Tk):
                        "volume": self.volume, "fade": self.fade}
 
         for v in (self.frames, self.interp, self.fps, self.steps,
-                  self.pingpong, self.size):
+                  self.pingpong, self.size, self.model, self.blend):
             v.trace_add("write", lambda *_: self._update_estimate())
 
         self.style = ttk.Style(self)
@@ -501,6 +555,10 @@ class MorphWizard(tk.Tk):
         self._apply_theme()
         self._load_default_assets()
         self.bind_all("<Button-1>", self._maybe_close_help, add="+")
+        # developer aid for screenshots/tests: MORPH_START_PAGE=1 opens settings
+        _sp = os.getenv("MORPH_START_PAGE", "")
+        if _sp.isdigit() and 0 <= int(_sp) <= 2:
+            self.after(400, lambda: self._show_page(int(_sp)))
 
     # ================================================================ i18n
     def t(self, key, **kw):
@@ -700,6 +758,7 @@ class MorphWizard(tk.Tk):
                 self.audio_path.set(pick[0])
 
     def _apply_defaults(self):
+        self.model.set(DEFAULT_MODEL)
         for k, v in DEFAULTS.items():
             self.VARMAP[k].set(v)
         self.prompt_a.set("abstract painting, flowing organic forms, rich luminous texture")
@@ -914,6 +973,11 @@ class MorphWizard(tk.Tk):
             total = total * 2 - 2
         return total
 
+    def _ai_frames(self):
+        """Frames the engine paints: the evenly spaced ones + refinement."""
+        n = max(self.frames.get(), 1)
+        return n + (int(round(n * REFINE)) if n >= 3 else 0)
+
     def _update_estimate(self, *_):
         if not hasattr(self, "est"):
             return
@@ -921,12 +985,20 @@ class MorphWizard(tk.Tk):
             total = self._out_frames()
             fps = max(self.fps.get(), 1)
             px = int(self.size.get())
-            work = self.frames.get() * self.steps.get() * (px / 512.0) ** 2 * 0.09
+            # seconds per UNet step at 512 px on an M-series Mac (measured);
+            # blending runs painting A and B alongside each frame (3× batch)
+            turbo = self.model.get() == "turbo"
+            steps = min(self.steps.get(), 4) if turbo else self.steps.get()
+            per = SEC_PER_STEP["turbo" if turbo else "classic"]
+            mult = BLEND_COST if self.blend.get() > 0 else 1.0
+            ai = self._ai_frames()
+            work = ai * steps * self.strength.get() ** (0 if turbo else 1) \
+                * per * mult * (px / 512.0) ** 2 + ai * 0.35
             eta = f"{work:.0f} s" if work < 90 else f"~{work / 60:.0f} min"
             mb = total * (px * px * 3) / 1024 / 1024 * 0.06
             self.est.configure(text=self.t(
                 "est", secs=f"{total / fps:.1f}", total=total, px=px,
-                mb=f"{mb:.1f}", eta=eta, f=self.frames.get(), s=self.steps.get()))
+                mb=f"{mb:.1f}", eta=eta, f=ai, s=steps))
         except Exception:
             pass
 
@@ -1073,6 +1145,24 @@ class MorphWizard(tk.Tk):
     # ================================================================ page 2
     def _page_params(self):
         f = ttk.Frame(self.container)
+
+        # ---- AI engine: mode + attention blending ----
+        eng = ttk.LabelFrame(f, text=self.t("engine"))
+        eng.pack(fill="x", pady=4)
+        labels = [self.t("mode_" + k) for k in MODE_KEYS]
+        self.mode_label = tk.StringVar(
+            value=self.t("mode_" + (self.model.get() if self.model.get() in MODE_KEYS
+                                    else DEFAULT_MODEL)))
+        ttk.Label(eng, text=self.t("mode")).grid(row=0, column=0, sticky="w", padx=(12, 6), pady=5)
+        cb = ttk.Combobox(eng, textvariable=self.mode_label, values=labels,
+                          state="readonly", width=34)
+        cb.grid(row=0, column=1, columnspan=5, sticky="w", padx=6, pady=5)
+        cb.bind("<<ComboboxSelected>>", self._on_mode)
+        self._info(eng, "mode").grid(row=0, column=6, sticky="w", padx=(6, 12))
+        self._slider_row(eng, 1, self.t("blend"), self.blend, 0.0, 1.0, "blend")
+        for col, ms in ((0, 170), (1, 100), (2, 30), (3, 70), (4, 170), (5, 100), (6, 30)):
+            eng.columnconfigure(col, minsize=ms)
+
         par = ttk.LabelFrame(f, text=self.t("settings"))
         par.pack(fill="x", pady=4)
 
@@ -1081,7 +1171,7 @@ class MorphWizard(tk.Tk):
         self._slider_row(par, 1, self.t("guidance"), self.guidance, 1.0, 15.0, "guidance")
 
         spins = [(self.t("frames"), self.frames, 4, 600, "frames"),
-                 (self.t("steps"), self.steps, 5, 100, "steps"),
+                 (self.t("steps"), self.steps, 1, 100, "steps"),
                  (self.t("interp"), self.interp, 1, 8, "interp"),
                  (self.t("fps"), self.fps, 6, 60, "fps")]
         for i, (lbl, var, lo, hi, key) in enumerate(spins):
@@ -1154,6 +1244,15 @@ class MorphWizard(tk.Tk):
         ttk.Button(out, text=self.t("change"), command=self._pick_out_dir).grid(row=0, column=2, padx=10, pady=5)
         out.columnconfigure(1, weight=1)
         return f
+
+    def _on_mode(self, _e=None):
+        lab = self.mode_label.get()
+        for k in MODE_KEYS:
+            if lab == self.t("mode_" + k):
+                if k != self.model.get():
+                    self.model.set(k)
+                    self.steps.set(MODE_STEPS[k])
+                break
 
     def _slider_row(self, parent, row, label, var, lo, hi, key):
         c = self.C
@@ -1274,13 +1373,11 @@ class MorphWizard(tk.Tk):
 
     # ================================================================ run
     @staticmethod
-    def _gui_model_cached(model_id):
+    def _gui_model_cached(model_key):
         try:
-            from huggingface_hub.constants import HF_HUB_CACHE as _cache
+            return model_fetch.is_cached(model_key)
         except Exception:
-            _cache = os.path.expanduser("~/.cache/huggingface/hub")
-        d = os.path.join(_cache, "models--" + model_id.replace("/", "--"), "snapshots")
-        return os.path.isdir(d) and bool(os.listdir(d))
+            return False
 
     def _set_status(self, main, sub=""):
         self.status.configure(text=main)
@@ -1334,6 +1431,7 @@ class MorphWizard(tk.Tk):
             "MORPH_AUDIO": self.audio_path.get(),
             "MORPH_VOLUME": str(self.volume.get()),
             "MORPH_FADE": "1" if self.fade.get() else "0",
+            "MORPH_BLEND": f"{self.blend.get():.3f}",
             "PYTHONUNBUFFERED": "1", "TRANSFORMERS_VERBOSITY": "error",
             "PYTHONWARNINGS": "ignore",
         })
@@ -1342,7 +1440,7 @@ class MorphWizard(tk.Tk):
         self._log(f"[i] launching {sys.executable} {ENGINE}\n")
         self._determinate = False
         self.stopped = False
-        self._total = self.frames.get()
+        self._total = self._ai_frames()
         self.progress.configure(mode="determinate", maximum=100, value=0)
         if self._gui_model_cached(self.model.get()):
             self._set_status(self.t("st_loading"), self.t("st_nodl"))
@@ -1353,8 +1451,11 @@ class MorphWizard(tk.Tk):
         self.btn_cancel.configure(state="normal")
         self.btn_open.configure(state="disabled")
 
+        # Inside the .app, sys.executable is the app itself: re-launch it in
+        # engine mode. From source, run the engine script with this Python.
+        cmd = [sys.executable, "--engine"] if FROZEN else [sys.executable, ENGINE]
         self.proc = subprocess.Popen(
-            [sys.executable, ENGINE], env=env, stdout=subprocess.PIPE,
+            cmd, env=env, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True, bufsize=1)
         threading.Thread(target=self._reader, daemon=True).start()
         self.after(100, self._drain)
@@ -1371,6 +1472,8 @@ class MorphWizard(tk.Tk):
             return (self.t("st_look"), "")
         if "rendering" in line:
             return (self.t("st_paint", n=self._total), self.t("st_slow"))
+        if "refining" in line:
+            return (self.t("st_refine"), self.t("st_refine_sub"))
         if "interpolating" in line:
             return (self.t("st_smooth"), self.t("st_almost"))
         if "adding music" in line:
@@ -1524,5 +1627,16 @@ class MorphWizard(tk.Tk):
         self.log.configure(state="disabled")
 
 
+def _run_engine():
+    """Engine mode (used by the .app): run latent_morph.py in this process."""
+    import runpy
+    runpy.run_path(ENGINE, run_name="__main__")
+
+
 if __name__ == "__main__":
-    MorphWizard().mainloop()
+    import multiprocessing
+    multiprocessing.freeze_support()
+    if "--engine" in sys.argv:
+        _run_engine()
+    else:
+        MorphWizard().mainloop()

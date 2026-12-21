@@ -11,7 +11,7 @@
 # then launches the GUI. Every later double-click: launches instantly.
 #
 # Works on Apple Silicon (M1/M2) and Intel Macs. Needs internet on first run
-# (Python packages ~2 GB + the AI model ~4 GB downloads on first Generate).
+# (Python packages ~2 GB + the AI model ~2.6 GB downloads on first Generate).
 
 set -u
 cd "$(dirname "$0")" || exit 1
@@ -28,10 +28,10 @@ echo "=============================================="
 echo
 
 # ---- 1. files present? -----------------------------------------------------
-for f in morph_gui.py latent_morph.py; do
+for f in morph_gui.py latent_morph.py model_fetch.py; do
   if [ ! -f "$f" ]; then
     echo "ERROR: $f is missing from this folder."
-    echo "Keep this launcher together with morph_gui.py and latent_morph.py."
+    echo "Keep this launcher together with morph_gui.py, latent_morph.py and model_fetch.py."
     pause_exit 1
   fi
 done
@@ -85,5 +85,5 @@ if ! "$PY" -c "import torch, diffusers, imageio, PIL, numpy" >/dev/null 2>&1; th
 fi
 
 echo "[ok] launching Morph Studio…"
-echo "     (first Generate downloads the ~4 GB AI model once, then it's cached)"
+echo "     (first Generate downloads the ~2.6 GB AI model once, then it's cached)"
 exec "$PY" morph_gui.py

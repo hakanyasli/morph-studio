@@ -3,3 +3,6 @@ venv/
 __pycache__/
 *.mp4
 *.log
+build/
+dist/
+packaging/icon_1024.png
